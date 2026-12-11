@@ -1,0 +1,34 @@
+[
+  {"id":"tab_suhu","type":"tab","label":"Pengatur Suhu IoT","disabled":false,"info":"Flow sistem pengatur suhu ruangan: ESP32 - MQTT - Node-RED - MariaDB - Dashboard."},
+  {"id":"mqtt_broker","type":"mqtt-broker","name":"Mosquitto Lokal","broker":"localhost","port":"1883","clientid":"","autoConnect":true,"usetls":false,"protocolVersion":"4","keepalive":"60","cleansession":true,"autoUnsubscribe":true,"birthTopic":"","birthQos":"0","birthPayload":"","birthMsg":{},"closeTopic":"","closeQos":"0","closePayload":"","closeMsg":{},"willTopic":"","willQos":"0","willPayload":"","willMsg":{},"userProps":"","sessionExpiry":""},
+  {"id":"db_suhu","type":"MySQLdatabase","name":"MariaDB iot_suhu","host":"127.0.0.1","port":"3306","db":"iot_suhu","tz":"","charset":"UTF8","credentials":{"user":"root","password":""}},
+  {"id":"ui_tab_suhu","type":"ui_tab","name":"Ventilasi Suhu","icon":"dashboard","disabled":false,"hidden":false},
+  {"id":"ui_grp_monitor","type":"ui_group","name":"Monitoring","tab":"ui_tab_suhu","order":1,"disp":true,"width":"6","collapse":false,"className":""},
+  {"id":"ui_grp_kontrol","type":"ui_group","name":"Kontrol Ventilasi","tab":"ui_tab_suhu","order":2,"disp":true,"width":"6","collapse":false,"className":""},
+
+  {"id":"cmt_info","type":"comment","z":"tab_suhu","name":"Topik MQTT: iot/suhu (ESP32 kirim suhu), iot/mode (otomatis/manual), iot/servo (sudut 0-90)","info":"ESP32 publish: iot/suhu (angka atau JSON {\"suhu\":28.5}).\nESP32 subscribe: iot/mode dan iot/servo.\nUbah user/password MariaDB di node konfigurasi database.","x":330,"y":40,"wires":[]},
+
+  {"id":"mqtt_in_suhu","type":"mqtt in","z":"tab_suhu","name":"Suhu dari ESP32","topic":"iot/suhu","qos":"0","datatype":"auto-detect","broker":"mqtt_broker","nl":false,"rap":true,"rh":0,"inputs":0,"x":140,"y":140,"wires":[["fn_olah"]]},
+
+  {"id":"fn_olah","type":"function","z":"tab_suhu","name":"Olah Data","func":"let v = msg.payload;\nif (typeof v === 'object' && v !== null) {\n    v = (v.suhu !== undefined) ? v.suhu : (v.temperature !== undefined ? v.temperature : v.temp);\n}\nv = parseFloat(v);\nif (isNaN(v)) return null;\n\nconst now = new Date();\nlet max = flow.get('maxSuhu');\nif (max === undefined || v > max.nilai) {\n    max = {\n        nilai: v,\n        waktu: now.toLocaleString('id-ID', { timeZone: 'Asia/Makassar' })\n    };\n    flow.set('maxSuhu', max);\n}\nconst teks = max.nilai.toFixed(1) + ' °C pada ' + max.waktu;\n\nreturn [\n    { payload: v },\n    { payload: teks },\n    { topic: 'INSERT INTO data_suhu (suhu) VALUES (?)', payload: [v] },\n    { payload: v }\n];","outputs":4,"timeout":0,"noerr":0,"initialize":"","finalize":"","libs":[],"x":340,"y":140,"wires":[["ui_gauge_suhu"],["ui_txt_max"],["mysql_simpan"],["trg_status"]]},
+
+  {"id":"ui_gauge_suhu","type":"ui_gauge","z":"tab_suhu","name":"Suhu Sekarang","group":"ui_grp_monitor","order":1,"width":"6","height":"4","gtype":"gage","title":"Suhu Ruangan","label":"°C","format":"{{value}}","min":0,"max":50,"colors":["#00b500","#e6e600","#ca3838"],"seg1":"30","seg2":"35","diff":false,"className":"","x":580,"y":80,"wires":[]},
+
+  {"id":"ui_txt_max","type":"ui_text","z":"tab_suhu","group":"ui_grp_monitor","order":2,"width":"6","height":"1","name":"Suhu Tertinggi","label":"Suhu Tertinggi","format":"{{msg.payload}}","layout":"col-center","className":"","x":580,"y":130,"wires":[]},
+
+  {"id":"mysql_simpan","type":"mysql","z":"tab_suhu","mydb":"db_suhu","name":"Simpan ke MariaDB","x":590,"y":190,"wires":[[]]},
+
+  {"id":"trg_status","type":"trigger","z":"tab_suhu","name":"Timeout 30 detik","op1":"online","op2":"offline","op1type":"str","op2type":"str","duration":"30","extend":true,"overrideDelay":false,"units":"s","reset":"","bytopic":"all","topic":"topic","outputs":1,"x":570,"y":250,"wires":[["ui_txt_status"]]},
+
+  {"id":"ui_txt_status","type":"ui_text","z":"tab_suhu","group":"ui_grp_monitor","order":3,"width":"6","height":"1","name":"Status ESP32","label":"Status ESP32","format":"{{msg.payload}}","layout":"row-spread","className":"","x":790,"y":250,"wires":[]},
+
+  {"id":"inj_tabel","type":"inject","z":"tab_suhu","name":"Buat tabel (sekali saat start)","props":[{"p":"topic","vt":"str"}],"repeat":"","crontab":"","once":true,"onceDelay":"2","topic":"CREATE TABLE IF NOT EXISTS data_suhu (id INT AUTO_INCREMENT PRIMARY KEY, suhu FLOAT NOT NULL, waktu TIMESTAMP DEFAULT CURRENT_TIMESTAMP)","x":170,"y":230,"wires":[["mysql_simpan"]]},
+
+  {"id":"ui_sw_mode","type":"ui_switch","z":"tab_suhu","name":"Mode Manual/Otomatis","label":"Mode Otomatis","tooltip":"","group":"ui_grp_kontrol","order":1,"width":"6","height":"1","passthru":false,"decouple":"false","topic":"iot/mode","topicType":"str","style":"","onvalue":"otomatis","onvalueType":"str","onicon":"","oncolor":"","offvalue":"manual","offvalueType":"str","officon":"","offcolor":"","animate":true,"className":"","x":160,"y":340,"wires":[["mqtt_out_mode"]]},
+
+  {"id":"mqtt_out_mode","type":"mqtt out","z":"tab_suhu","name":"Kirim Mode ke ESP32","topic":"","qos":"1","retain":"true","respTopic":"","contentType":"","userProps":"","correl":"","expiry":"","broker":"mqtt_broker","x":440,"y":340,"wires":[]},
+
+  {"id":"ui_sl_servo","type":"ui_slider","z":"tab_suhu","name":"Sudut Ventilasi (manual)","label":"Sudut Ventilasi (manual)","tooltip":"0 = tutup, 90 = buka penuh","group":"ui_grp_kontrol","order":2,"width":"6","height":"1","passthru":false,"outs":"end","topic":"iot/servo","topicType":"str","min":0,"max":"90","step":1,"className":"","x":170,"y":400,"wires":[["mqtt_out_servo"]]},
+
+  {"id":"mqtt_out_servo","type":"mqtt out","z":"tab_suhu","name":"Kirim Sudut Servo","topic":"","qos":"0","retain":"false","respTopic":"","contentType":"","userProps":"","correl":"","expiry":"","broker":"mqtt_broker","x":440,"y":400,"wires":[]}
+]
